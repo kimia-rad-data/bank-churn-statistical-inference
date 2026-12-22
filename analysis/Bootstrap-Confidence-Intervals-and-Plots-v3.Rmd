@@ -1,0 +1,752 @@
+---
+title: "Bootstrap Confidence Intervals"
+author: "Heath Petkau"
+date: "2026-10-01"
+output: pdf_document
+---
+
+# FORMULA: $\mu_{exited,i} - \mu_{stayed,i}$ OR $p_{exited,i} - p_{stayed,i}$
+
+All confidence intervals are $\alpha = 0.05$ (95%).
+
+# Setup
+
+### Packages
+
+```{r setup,include=FALSE}
+library(aod)
+library(binom)
+library(car)
+library(collapsibleTree)
+library(dbplyr)
+library(dplyr)
+library(Ecdat)
+library(EnvStats)
+library(faraway)
+library(ggformula)
+library(ggplot2)
+library(ggpubr)
+library(gmodels)
+library(gridExtra)
+library(htmltools)
+library(ISLR)
+library(knitr)
+library(lawstat)
+library(leaps)
+library(lmtest)
+library(MASS)
+library(markdown)
+library(mctest)
+library(mosaic)
+library(mdsr)
+library(mosaicData)
+library(nycflights23)
+library(olsrr)
+library(purrr)
+library(plotly)
+library(resampledata)
+library(rmarkdown)
+library(rpart)
+library(rlang)
+library(rpart.plot)
+library(rvest)
+library(SDaA)
+library(shiny)
+library(stringi)
+library(tibble)
+library(tidyr)
+library(tidyselect)
+library(tinytex)
+library(yaml)
+library(shiny)
+library(aod)
+library(ROCR)
+library(pROC)
+library(GGally)
+library(mctest)
+library(readxl)
+```
+
+### Importing data 
+
+```{r}
+#install.packages("RKaggle")
+library(RKaggle)
+
+customer_churn_data = get_dataset("radheshyamkollipara/bank-customer-churn")
+head(customer_churn_data)
+names(customer_churn_data)
+```
+
+### Filtering Churned and Non-Churned Customers
+```{r}
+churned_customers = filter(customer_churn_data,Exited==1)
+non_churned_customers = filter(customer_churn_data,Exited==0)
+n.churned = favstats(~Exited,data=churned_customers)$n
+n.nonChurned = favstats(~Exited,data=non_churned_customers)$n
+```
+
+### Setting a seed
+```{r}
+set.seed(85)
+```
+
+
+## Summary of significance test results
+
+Eric's "Hypothesis Testing.rmd" file tested the significance of a variety of data variables. Below, I sort them into significance vectors based on their p-values.
+
+```{r}
+# Variables with statistically significant differences between churned and non-churned customers
+significant_vars <- c(#t-test 
+                      "Age", 
+                      
+                      # prop.test 
+                      "Geography",
+                      
+                      # permutations
+                      "NumOfProducts", 
+                      "Satisfaction Score",
+                      "Complain")
+
+```
+
+### Base bootstrapping function
+
+So with this, you choose whether you're bootstraping for the mean, the standard deviation, or both.
+
+```{r}
+bootstrap_meanSD = function(data_vector, n_boots, method){
+  n = length(data_vector) #get the number of observations from ref sample
+  boot_means = numeric(n_boots)  # vector to hold means
+  boot_sds = numeric(n_boots)  # vector to hold sds
+  
+  for(i in 1:n_boots) {
+    sample1 = sample(data_vector, n, replace = TRUE) # random sample
+    
+    if(method == "sd") {
+      boot_sds[i] = sd(sample1)
+    } 
+    else if(method == "mean") {
+      boot_means[i] = mean(sample1)
+    } 
+    else if(method == "both") {
+      boot_means[i] = mean(sample1)
+      boot_sds[i] = sd(sample1)
+    } 
+    else {
+      stop("Invalid method, try again.") # stop execution if method is wrong
+    }
+  }
+  
+  # return data frame 
+  if(method == "sd") { # returns just sds
+    return(data.frame(boot_sds = boot_sds))
+  } 
+  else if(method == "mean") { # returns just mean
+    return(data.frame(boot_means = boot_means))
+  } 
+  else if(method == "both") { #rturns both mean and sds
+    return(data.frame(boot_means = boot_means, boot_sds = boot_sds))
+  }
+    
+}
+```
+
+# Bootstrapping
+
+### Setup
+
+Setting the sample size from the observed data and the number of boots to conduct.
+
+```{r}
+n_boots <- 2000
+sample_size <- 1000
+```
+
+
+```{r}
+
+```
+
+
+Defining the significant numeric & categorical vectors...
+
+```{r}
+num_vars = c("Age", "NumOfProducts", "Satisfaction Score")
+cat_vars = c("Complain", # binary
+             "Geography")
+```
+
+### Random sample of data
+
+Should we have a truly random sample or pick the quantities of each condition based on their proportional representation in the data set? Or, because we have so much data, we have each condition sample the same size...
+
+I'm going with proportional representation.
+
+```{r}
+nrow(customer_churn_data)
+props <- prop.table(table(customer_churn_data$Exited))
+props
+```
+
+Let's make our samples with proportional representation
+
+```{r}
+n_stayed <- round(sample_size * props["0"])
+n_exited <- round(sample_size * props["1"])
+
+sample_exited <- churned_customers %>% # this gets a subset
+    slice_sample(n = n_exited, replace = F) # random sample of n
+  
+sample_stayed <- non_churned_customers %>% # this gets a subset
+    slice_sample(n = n_stayed, replace = F) # random sample of n
+
+
+nrow(sample_exited)
+nrow(sample_stayed)
+```
+
+## Booting!!!
+
+Quick reminder of df names:
+
+*   `customer_churn_data`
+*   `non_churned_customers`
+
+### Starting the clock
+
+```{r}
+startT = Sys.time()
+```
+
+
+### Numerical Variables
+
+**The difference are: $Exited - Stayed$**
+
+```{r}
+boot_results_num = list()
+
+# Numeric variables
+
+for(i in num_vars){ # for each significant numeric column
+  
+  boot_exited <- bootstrap_meanSD(sample_exited[[i]], n_boots, "both")
+  boot_stayed <- bootstrap_meanSD(sample_stayed[[i]], n_boots, "both")
+  
+  # CI's for differences
+  diff_means <-   boot_exited$boot_means - boot_stayed$boot_means
+  diff_sds <-  boot_exited$boot_sds - boot_stayed$boot_sds
+  
+  # CIs for individual groups
+  ci_exited_mean <- qdata(boot_exited$boot_means, c(0.025, 0.975))
+  ci_stayed_mean <- qdata(boot_stayed$boot_means, c(0.025, 0.975))
+  ci_exited_sd   <- qdata(boot_exited$boot_sds,   c(0.025, 0.975))
+  ci_stayed_sd   <- qdata(boot_stayed$boot_sds,   c(0.025, 0.975))
+  
+  # CIs for differences
+  ci_dif_mean <- qdata(diff_means, c(0.025, 0.975))
+  ci_dif_sd   <- qdata(diff_sds,   c(0.025, 0.975))
+  
+  boot_results_num[[i]] <- list(
+    variable       = i, 
+    boot_exited    = boot_exited, 
+    boot_stayed    = boot_stayed, 
+    diff_means     = diff_means, 
+    diff_sds       = diff_sds,
+    
+    ci_exited_mean = ci_exited_mean,
+    ci_stayed_mean = ci_stayed_mean,
+    ci_exited_sd   = ci_exited_sd,
+    ci_stayed_sd   = ci_stayed_sd,
+    
+    ci_dif_mean    = ci_dif_mean,
+    ci_dif_sd      = ci_dif_sd
+  )
+}
+  
+```
+
+
+
+
+### Categorical Variables
+
+```{r}
+boot_results_cat = list()
+
+for (i in cat_vars){ # for each significant categorical variable
+  
+  # get unique vals of variable
+  unique_vals <- unique(customer_churn_data[[i]])
+  
+  boot_results_cat[[i]] <- list()
+  
+  # this effectively does one-hot comparison
+  for(j in unique_vals) { # for each unique value in that variable
+    
+    #binomial vectors for the unique val
+    exited <- ifelse(sample_exited[[i]] == j, 1, 0)
+    stayed <- ifelse(sample_stayed[[i]] == j, 1, 0)
+    
+    # bootstrap - we don't need sd for comparing proportions
+    boot_exited <- bootstrap_meanSD(exited, n_boots,"mean")
+    boot_stayed <- bootstrap_meanSD(stayed, n_boots, "mean")
+    
+    diff_props <-  boot_exited$boot_means - boot_stayed$boot_means
+    
+    # CIs for individual groups & differences
+    ci_exited_prop <- qdata(boot_exited$boot_means, c(0.025, 0.975))
+    ci_stayed_prop <- qdata(boot_stayed$boot_means, c(0.025, 0.975))
+    ci_prop_dif    <- qdata(diff_props, c(0.025, 0.975))
+    
+    boot_results_cat[[i]][[as.character(j)]] <- list(
+      variable_value = j,
+      boot_exited    = boot_exited,
+      boot_stayed    = boot_stayed,
+      diff_props     = diff_props,
+      
+      ci_exited_prop = ci_exited_prop,
+      ci_stayed_prop = ci_stayed_prop,
+      ci_prop_dif    = ci_prop_dif
+    )
+  }
+}
+```
+
+
+### Ending the clock
+
+```{r}
+endT = Sys.time()
+
+endT - startT
+```
+
+
+# Guide to Output Access
+
+## Numeric Variables
+
+**How to access the data: `boot_results_num[["VarName"]]$DataType`**
+
+For example: `boot_results_num[["Age"]]$diff_means` gets you the difference between the bootstrapped means for the "Age" variable, computed by $\mu_{exited,i} - \mu_{stayed,i}$
+
+**Data types:**
+
+```{r}
+c("variable", "boot_exited", "boot_stayed", "diff_means", "diff_sds", "ci_mean", "ci_sd")
+```
+And a reminder of the significant numeric variable:
+
+```{r}
+num_vars
+```
+
+
+## Categorical Variables
+
+There is extra nesting in `boots_results_cat` to handle the unique values of categorical variables, which makes this a bit more complicated.
+
+Here's the basic syntax: `boot_results_cat[["VarName"]][["VarValue"]]$DataType`
+
+For example: `boot_results_cat[["Geography"]][["Germany"]]$ci_prop_dif` will give the the confidence interval of the difference of the two proportions, computed by $p_{exited,i} - p_{stayed,i}$
+
+**Data types:**
+
+```{r}
+c("variable_value", "boot_exited", "boot_stayed", "diff_props", "ci_prop_dif")
+```
+
+You're welcome to save the above to a vector if you want.
+
+And a reminder of the significant categorical variables:
+```{r}
+cat_vars
+```
+
+And each of their unique data types:
+
+```{r}
+lapply(customer_churn_data[cat_vars], unique)
+```
+You're welcome to save the above to a vector if you want.
+
+# Getting all CI's
+
+Here, I'm making a dataframe of all confidence intervals for easy access.
+
+
+Extracting numeric confidence intervals
+
+## Differences
+
+```{r}
+# for the means' CI
+num_ci_list_mean_dif <- lapply(names(boot_results_num), function(i) { # i = iterator
+  # lapply applies a function to a list, by formatting it like this I'm making  
+  # a custom function and applying it to all in the list, without saving that
+  # function
+  
+  # for each variable, i get the confidence intervals for the mean
+  ci_vals <- boot_results_num[[i]]$ci_dif_mean 
+  data.frame(
+    variableName = i, # get the name of the variable
+    CI_0.025 = ci_vals[1], #get the lower bound
+    CI_0.975 = ci_vals[2], # get the upper bound
+    sd_CI = 0, # is this CI for a standard deviation of the variable?
+    row.names = NULL
+  )
+})
+
+num_ci_list_sd_dif <- lapply(names(boot_results_num), function(i) { # i = iterator
+  # lapply applies a function to a list, by formatting it like this I'm making  
+  # a custom function and applying it to all in the list, without saving that
+  # function
+  
+  # for each variable, i get the confidence intervals for the mean
+  ci_vals <- boot_results_num[[i]]$ci_dif_sd 
+  data.frame(
+    variableName = i, # get the name of the variable
+    CI_0.025 = ci_vals[1], #get the lower bound
+    CI_0.975 = ci_vals[2], # get the upper bound
+    sd_CI = 1, # is this CI for a standard deviation of the variable?
+    row.names = NULL # NO DEFAULT ROW NUMBERS
+  )
+})
+
+num_ci_dif <- bind_rows(num_ci_list_mean_dif, num_ci_list_sd_dif) # bind a
+```
+
+
+Extracting categorical confidence intervals
+
+```{r}
+cat_ci_list <- list()
+
+# this functionally does the same thing as the lapply() stuff above,
+# but with more work for me
+
+for (i in names(boot_results_cat)) { # for each categorical variable
+  for (j in names(boot_results_cat[[i]])) { #for each value in that variable
+    
+    ci_vals <- boot_results_cat[[i]][[j]]$ci_prop_dif # get the CI of the prop
+    
+    # make a row for the variable value with its CI
+    cat_ci_list[[length(cat_ci_list) + 1]] <- data.frame(
+      variableName = paste0(i, "_", j), # = variableName_variableValue
+      CI_0.025 = ci_vals[1], # get lower bound
+      CI_0.975 = ci_vals[2], # get upper bound
+      sd_CI = NA, # is this CI for a standard deviation of the variable?
+      row.names = NULL  # NO DEFAULT ROW NUMBERS
+    )
+  }
+}
+cat_ci_dif <- bind_rows(cat_ci_list)
+
+# 3. Combine both into a single data frame
+all_ci_dif <- bind_rows(num_ci_dif, cat_ci_dif)
+```
+
+## Means & SDs
+
+### Means
+
+```{r}
+# Numeric group means (Exited and Stayed)
+num_ci_list_mean_exited <- lapply(names(boot_results_num), function(i) {
+  ci_vals <- boot_results_num[[i]]$ci_exited_mean
+  data.frame(
+    variableName = paste0(i, "_Exited"),
+    CI_0.025     = ci_vals[1],
+    CI_0.975     = ci_vals[2],
+    sd_CI        = 0,
+    row.names    = NULL
+  )
+})
+
+num_ci_list_mean_stayed <- lapply(names(boot_results_num), function(i) {
+  ci_vals <- boot_results_num[[i]]$ci_stayed_mean
+  data.frame(
+    variableName = paste0(i, "_Stayed"),
+    CI_0.025     = ci_vals[1],
+    CI_0.975     = ci_vals[2],
+    sd_CI        = 0,
+    row.names    = NULL
+  )
+})
+
+num_ci_mean <- bind_rows(num_ci_list_mean_exited, num_ci_list_mean_stayed)
+
+# Categorical group proportions (Exited and Stayed)
+cat_ci_list_mean_exited <- list()
+cat_ci_list_mean_stayed <- list()
+
+for (i in names(boot_results_cat)) {
+  for (j in names(boot_results_cat[[i]])) {
+    ci_exited <- boot_results_cat[[i]][[j]]$ci_exited_prop
+    cat_ci_list_mean_exited[[length(cat_ci_list_mean_exited) + 1]] <- data.frame(
+      variableName = paste0(i, "_", j, "_Exited"),
+      CI_0.025     = ci_exited[1],
+      CI_0.975     = ci_exited[2],
+      sd_CI        = NA,
+      row.names    = NULL
+    )
+    
+    ci_stayed <- boot_results_cat[[i]][[j]]$ci_stayed_prop
+    cat_ci_list_mean_stayed[[length(cat_ci_list_mean_stayed) + 1]] <- data.frame(
+      variableName = paste0(i, "_", j, "_Stayed"),
+      CI_0.025     = ci_stayed[1],
+      CI_0.975     = ci_stayed[2],
+      sd_CI        = NA,
+      row.names    = NULL
+    )
+  }
+}
+
+cat_ci_mean <- bind_rows(cat_ci_list_mean_exited, cat_ci_list_mean_stayed)
+
+# Combined group means & proportions
+all_ci_mean <- bind_rows(num_ci_mean, cat_ci_mean)
+```
+
+
+Extracting categorical confidence intervals
+
+```{r}
+# Numeric group SDs (Exited and Stayed)
+num_ci_list_sd_exited <- lapply(names(boot_results_num), function(i) {
+  ci_vals <- boot_results_num[[i]]$ci_exited_sd
+  data.frame(
+    variableName = paste0(i, "_Exited"),
+    CI_0.025     = ci_vals[1],
+    CI_0.975     = ci_vals[2],
+    sd_CI        = 1,
+    row.names    = NULL
+  )
+})
+
+num_ci_list_sd_stayed <- lapply(names(boot_results_num), function(i) {
+  ci_vals <- boot_results_num[[i]]$ci_stayed_sd
+  data.frame(
+    variableName = paste0(i, "_Stayed"),
+    CI_0.025     = ci_vals[1],
+    CI_0.975     = ci_vals[2],
+    sd_CI        = 1,
+    row.names    = NULL
+  )
+})
+
+# Combined group standard deviations
+all_ci_sd <- bind_rows(num_ci_list_sd_exited, num_ci_list_sd_stayed)
+```
+
+
+## viewing
+
+```{r}
+all_ci_dif
+all_ci_mean
+all_ci_sd
+```
+
+Wonderful. Now let's save them
+
+```{r}
+write.csv(all_ci_dif, 
+          "bootstrap_CI_dif.csv", 
+          row.names = FALSE)
+
+write.csv(all_ci_mean, 
+          "bootstrap_CI_mean.csv", 
+          row.names = FALSE)
+
+write.csv(all_ci_sd, 
+          "bootstrap_CI_sd.csv", 
+          row.names = FALSE)
+```
+
+# Summary stats of the data
+
+```{r}
+names(customer_churn_data)
+```
+```{r}
+# Initialize a list to store summary stats
+favstats_results <- list()
+
+for (var in significant_vars) {
+  # Wrap variable name in backticks to safely handle spaces like "Satisfaction Score"
+  f <- as.formula(paste0("`", var, "` ~ Exited"))
+  
+  # Use favstats() for numeric variables, tally() for categorical variables
+  if (is.numeric(customer_churn_data[[var]])) {
+    favstats_results[[var]] <- favstats(f, data = customer_churn_data)
+  } else {
+    # Counts and proportions for categorical variables like Geography
+    favstats_results[[var]] <- tally(f, data = customer_churn_data)
+  }
+}
+
+# View all results
+significant_vars
+favstats_results
+```
+We actually need a prop table for geography
+```{r}
+prop.table(table(Geography = customer_churn_data$Geography, Exited = customer_churn_data$Exited), margin = 2)
+```
+
+
+# Plots of the Bootstrap Distributions
+
+For every bootstrap distribution we make a density-scale histogram (like in class) and add vertical lines with `geom_vline()`:
+
+*   purple line = the mean of the bootstrap distribution
+*   blue lines = the lower (2.5%) and upper (97.5%) bounds of the 95% bootstrap confidence interval
+
+### Example first: Age, difference in means
+
+Step 1: pull out the 2000 bootstrap differences and the CI that were already saved above.
+```{r}
+diff_age = boot_results_num[["Age"]]$diff_means   # the 2000 values of (mean stayed - mean exited)
+lb = boot_results_num[["Age"]]$ci_dif_mean[1]      # RENAMED from ci_mean -> ci_dif_mean
+ub = boot_results_num[["Age"]]$ci_dif_mean[2]      # RENAMED from ci_mean -> ci_dif_mean
+mean_age = mean(diff_age)                          # the mean of the bootstrap distribution
+age.df = data.frame(diff_age)                      # ggplot needs a data frame
+head(age.df, 4)
+head(age.df,4)
+```
+
+
+Step 2: density-scale histogram, then add the three vertical lines.
+
+```{r}
+ggplot(age.df, aes(x = diff_age)) + 
+  geom_histogram(aes(y = after_stat(density)), col="red", fill="sky blue", bins=30) + 
+  xlab("Bootstrap Difference in Mean Age (Exited - Stayed)") + 
+  ylab("Density") + 
+  ggtitle("Bootstrap Distribution: Difference in Mean Age", subtitle="2000 Bootstraps") + 
+  geom_vline(xintercept = mean_age, col="purple") + 
+  geom_vline(xintercept = lb, col="blue") + 
+  geom_vline(xintercept = ub, col="blue")
+```
+### All numeric variables: difference in means
+
+Exactly the same steps, just repeated for each variable with a `for` loop.
+
+```{r}
+for (i in num_vars) {
+  diffs = boot_results_num[[i]]$diff_means
+  lb = boot_results_num[[i]]$ci_dif_mean[1]  # RENAMED from ci_mean -> ci_dif_mean
+  ub = boot_results_num[[i]]$ci_dif_mean[2]  # RENAMED from ci_mean -> ci_dif_mean
+  boot.df = data.frame(diffs)
+  
+  p = ggplot(boot.df, aes(x = diffs)) + 
+    geom_histogram(aes(y = after_stat(density)), col="red", fill="sky blue", bins=30) + 
+    xlab("Bootstrap Difference in Means (Exited - Stayed)") + 
+    ylab("Density") + 
+    ggtitle(paste("Bootstrap Distribution:", i, "- Difference in Means"), subtitle="2000 Bootstraps") + 
+    geom_vline(xintercept = mean(diffs), col="purple") + 
+    geom_vline(xintercept = lb, col="blue") + 
+    geom_vline(xintercept = ub, col="blue")
+    
+  print(p)
+  ggsave(paste0(i, "_mean_diff.png"), p, width = 6, height = 4, dpi = 300)
+}
+```
+Interpretation: each histogram shows the 2000 bootstrap values of (mean of exited customers) - (mean of stayed customers). The purple line is the mean of the bootstrap distribution. The two blue lines are the 2.5th and 97.5th percentiles, so the 95% bootstrap confidence interval is the stretch between them. If the interval contains 0, there is no evidence that the two groups differ. If the whole interval is above (or below) 0, the exited customers have a higher (or lower) mean.
+ 
+Age: The distribution is bell-shaped and centered at about 7.8. The 95% CI is about (6.28, 9.32), which is entirely above 0. Exited customers are older than stayed customers, on average by roughly 6 to 9 years.
+ 
+NumOfProducts: The distribution is centered at about 0, and the 95% CI is about (-0.110, 0.125). Because the interval contains 0, there is no evidence that the mean number of products differs between exited and stayed customers.
+ 
+Satisfaction Score: The distribution is centered at about 0.12, and the 95% CI is about (-0.105, 0.337). Because the interval contains 0, there is no evidence that the mean satisfaction score differs between the two groups.
+
+### All numeric variables: difference in standard deviations
+
+Same thing, but with the SD differences (`diff_sds` and `ci_sd`). Here the purple line is the mean of the bootstrap SD differences.
+
+```{r}
+for (i in num_vars) {
+  diffs = boot_results_num[[i]]$diff_sds
+  lb = boot_results_num[[i]]$ci_dif_sd[1]  # RENAMED from ci_sd -> ci_dif_sd
+  ub = boot_results_num[[i]]$ci_dif_sd[2]  # RENAMED from ci_sd -> ci_dif_sd
+  boot.df = data.frame(diffs)
+  
+  p = ggplot(boot.df, aes(x = diffs)) + 
+    geom_histogram(aes(y = after_stat(density)), col="red", fill="yellow", bins=30) + 
+    xlab("Bootstrap Difference in SDs (Exited - Stayed)") + 
+    ylab("Density") + 
+    ggtitle(paste("Bootstrap Distribution:", i, "- Difference in SDs"), subtitle="2000 Bootstraps") + 
+    geom_vline(xintercept = mean(diffs), col="purple") + 
+    geom_vline(xintercept = lb, col="blue") + 
+    geom_vline(xintercept = ub, col="blue")
+    
+  print(p)
+  ggsave(paste0(i, "_sd_diff.png"), p, width = 6, height = 4, dpi = 300)
+}
+
+```
+Interpretation: same idea as before, but the statistic is the difference in standard deviations, (SD of exited) - (SD of stayed). This tells us whether one group is more spread out than the other. The purple line is the mean of the bootstrap SD differences, and the blue lines are the 95% CI bounds.
+ 
+Age: Centered at about 0.4, with a 95% CI of about (-0.889, 1.626). The interval contains 0, so there is no evidence that ages are more spread out in one group than the other.
+ 
+NumOfProducts: Centered at about 0.30, with a 95% CI of about (0.201, 0.400). The interval is entirely above 0, so the number of products is more spread out for exited customers than for stayed customers. (The averages are similar, but the spread is not.)
+ 
+Satisfaction Score: Centered at about -0.015, with a 95% CI of about (-0.103, 0.074). The interval contains 0, so there is no evidence that the spread of satisfaction scores differs between the groups.
+
+
+### All categorical variables: difference in proportions
+
+Same thing again, for every value of each categorical variable (`diff_props` and `ci_prop_dif`).
+
+```{r}
+for (i in cat_vars) {
+  for (j in names(boot_results_cat[[i]])) {
+    diffs = boot_results_cat[[i]][[j]]$diff_props
+    lb = boot_results_cat[[i]][[j]]$ci_prop_dif[1]  # RENAMED from ci_prop_dif -> ci_prop_dif
+    ub = boot_results_cat[[i]][[j]]$ci_prop_dif[2]  # RENAMED from ci_prop_dif -> ci_prop_dif
+    boot.df = data.frame(diffs)
+    
+    p = ggplot(boot.df, aes(x = diffs)) + 
+      geom_histogram(aes(y = after_stat(density)), col="orange", fill="light blue", bins=30) + 
+      xlab("Bootstrap Difference in Proportions (Exited - Stayed)") + 
+      ylab("Density") + 
+      ggtitle(paste0("Bootstrap Distribution: ", i, " = ", j), subtitle="2000 Bootstraps") + 
+      geom_vline(xintercept = mean(diffs), col="purple") + 
+      geom_vline(xintercept = lb, col="blue") + 
+      geom_vline(xintercept = ub, col="blue")
+      
+    print(p)
+    ggsave(paste0(i, "_", j, "_prop_diff.png"), p, width = 6, height = 4, dpi = 300)
+  }
+}
+```
+Interpretation: for each category, the statistic is p(exited) - p(stayed), where p is the proportion of that group that has the category. For example, for Geography = Germany it compares the share of exited customers who live in Germany with the share of stayed customers who live in Germany. If the CI is entirely above 0, that category makes up a larger share of the exited customers. If it is entirely below 0, a smaller share. If it contains 0, there is no evidence of a difference. Categories of the same variable are mirror images of each other (for example, IsActiveMember = 1 and = 0), because the shares in each group add up to 1.
+ 
+IsActiveMember = 1: Centered at about -0.17, with a 95% CI of about (-0.243, -0.093), entirely below 0. Active members make up a smaller share of exited customers than of stayed customers, by roughly 9 to 24 percentage points.
+ 
+IsActiveMember = 0: Centered at about 0.17, with a 95% CI of about (0.095, 0.248), entirely above 0. This is the mirror image of the plot above: inactive members make up a larger share of exited customers.
+ 
+Complain = 1: This plot is a single flat block with all lines on top of each other at 1. In our sample, the difference in proportions was exactly 1 in every one of the 2000 bootstraps (CI = (1, 1)). That means every exited customer in the sample complained and no stayed customer did. Resampling cannot create variation that is not in the data, so the bootstrap distribution has no spread. Complaining is almost perfectly linked to leaving, so the interval is not informative, and it may be that complaints are recorded after the customer has already decided to leave.
+ 
+Complain = 0: The mirror image of the plot above: the difference is exactly -1 in every bootstrap (CI = (-1, -1)), for the same reason.
+ 
+Geography = France: Centered at about -0.15, with a 95% CI of roughly (-0.23, -0.08), entirely below 0. Customers in France make up a smaller share of exited customers than of stayed customers.
+ 
+Geography = Spain: Centered at about -0.05, with a 95% CI of roughly (-0.11, 0.015). The interval contains 0, so there is no evidence that the share of Spanish customers differs between exited and stayed customers.
+ 
+Geography = Germany: Centered at about 0.20, with a 95% CI of roughly (0.13, 0.28), entirely above 0. Customers in Germany make up a larger share of exited customers than of stayed customers.
+ 
+Gender = Female: Centered at about 0.10, with a 95% CI of roughly (0.03, 0.18), entirely above 0. Women make up a larger share of exited customers than of stayed customers.
+ 
+Gender = Male: The mirror image of the plot above: centered at about -0.10, with a 95% CI of roughly (-0.175, -0.025), entirely below 0. Men make up a smaller share of exited customers.
+
+
+Summary:
+The 95% bootstrap confidence intervals show clear differences between exited and stayed customers for: mean Age (exited customers are older), the spread of NumOfProducts, IsActiveMember (exited customers are less often active), Geography (more from Germany, fewer from France), and Gender (more women). The intervals contain 0 for the mean NumOfProducts, the mean Satisfaction Score, the SD of Age, the SD of Satisfaction Score, and Spain, so there is no evidence of a difference for those. Complain separates the groups perfectly in our sample, so its bootstrap interval has no spread.
+
+All intervals are 95% bootstrap percentile intervals based on 2000 bootstraps of a random sample of 1000 customers.
+

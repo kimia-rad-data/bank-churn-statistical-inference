@@ -1,0 +1,437 @@
+---
+title: "Hypothesis Testing"
+output: html_notebook
+---
+```{r setup,include=FALSE}
+library(aod)
+library(binom)
+library(car)
+library(collapsibleTree)
+library(dbplyr)
+library(dplyr)
+library(Ecdat)
+library(EnvStats)
+library(faraway)
+library(ggformula)
+library(ggplot2)
+library(ggpubr)
+library(gmodels)
+library(gridExtra)
+library(htmltools)
+library(ISLR)
+library(knitr)
+library(lawstat)
+library(leaps)
+library(lmtest)
+library(MASS)
+library(markdown)
+library(mctest)
+library(mosaic)
+library(mdsr)
+library(mosaicData)
+library(nycflights23)
+library(olsrr)
+library(purrr)
+library(plotly)
+library(resampledata)
+library(rmarkdown)
+library(rpart)
+library(rlang)
+library(rpart.plot)
+library(rvest)
+library(SDaA)
+library(shiny)
+library(stringi)
+library(tibble)
+library(tidyr)
+library(tidyselect)
+library(tinytex)
+library(yaml)
+library(shiny)
+library(aod)
+library(ROCR)
+library(pROC)
+library(GGally)
+library(mctest)
+library(readxl)
+```
+
+Importing data 
+```{r}
+install.packages("RKaggle")
+install.packages("sf", repos = "https://cloud.r-project.org")
+library(RKaggle)
+```
+
+```{r}
+customer_churn_data = get_dataset("radheshyamkollipara/bank-customer-churn")
+head(customer_churn_data, 4)
+```
+
+Filtering Churned and Non-Churned Customers
+```{r}
+churned_customers = filter(customer_churn_data,Exited==1)
+non_churned_customers = filter(customer_churn_data,Exited==0)
+n.churned = favstats(~Exited,data=churned_customers)$n
+n.nonChurned = favstats(~Exited,data=non_churned_customers)$n
+```
+
+
+### T-test for difference between population means (left-tailed tests)
+
+For the variables (Balance,Estimated Salary, Points Earned)
+
+**Hypothesis test for Balance:**  
+$$ 
+H_{0}: \mu_{exited\_Balance} \ge \mu_{stayed\_Balance} 
+$$
+$$
+H_{A}: \mu_{exited\_Balance} < \mu_{stayed\_Balance}
+$$
+
+**Hypothesis test for Estimated Salary:**
+$$ 
+H_{0}: \mu_{exited\_EstimatedSalary} \ge \mu_{stayed\_EstimatedSalary}
+$$  
+$$
+ H_{A}: \mu_{exited\_EstimatedSalary} < \mu_{stayed\_EstimatedSalary}
+$$
+
+**Hypothesis test for Points Earned:**
+$$
+H_{0}: \mu_{exited\_Points\_Earned} \ge \mu_{stayed\_Points\_Earned}
+$$  
+
+$$
+H_{A}: \mu_{exited\_Points\_Earned} < \mu_{stayed\_Points\_Earned}
+$$
+
+
+```{r}
+left_tailed.vars = c("Balance","EstimatedSalary","Point Earned")
+left_tailed.res = list() #list to store t test results
+for (var in left_tailed.vars){
+  # apply left-tailed t test to each variable
+  left_tailed.res[[var]] = 
+    t.test(churned_customers[[var]],non_churned_customers[[var]], alternative="less")
+  cat("The test statistic t for",var,"is: ",left_tailed.res[[var]]$stat,"\n")
+  cat("The P-value for",var,"is: ",left_tailed.res[[var]]$p.value,"\n")
+}
+```
+
+### T-test for difference between population means (right-tailed tests)
+
+For the variable (Credit Score)
+
+Hypothesis test for Credit Score:  
+$H_{0}$: $\mu_{exited\_Credit\_Score}$ $\le$ $\mu_{stayed\_Credit\_Score}$  
+$H_{A}$: $\mu_{exited\_Credit\_Score}$ > $\mu_{stayed\_Credit\_Score}$
+
+```{r}
+right_tailed.vars = c("CreditScore")
+right_tailed.res = list() #list to store t test results
+for (var in right_tailed.vars){
+  # apply right-tailed t test to each variable
+  right_tailed.res[[var]] = 
+    t.test(churned_customers[[var]],non_churned_customers[[var]], alternative="greater")
+  cat("The test statistic t for",var,"is: ",right_tailed.res[[var]]$stat,"\n")
+  cat("The P-value for",var,"is: ",right_tailed.res[[var]]$p.value,"\n")
+}
+```
+
+### T-test for difference between population means (two-tailed tests)
+
+For the variable (Age)
+
+Hypothesis test for Credit Score:  
+$H_{0}$: $\mu_{exited\_Age}$ = $\mu_{stayed\_Age}$  
+$H_{A}$: $\mu_{exited\_Age}$ $\ne$ $\mu_{stayed\_Age}$
+
+```{r}
+two_tailed.vars = c("Age")
+two_tailed.res = list() #list to store t test results
+for (var in two_tailed.vars){
+  # apply two-tailed t test to each variable
+  two_tailed.res[[var]] = 
+    t.test(churned_customers[[var]],non_churned_customers[[var]], alternative="two.sided")
+  cat("The test statistic t for",var,"is: ",two_tailed.res[[var]]$stat,"\n")
+  cat("The P-value for",var,"is: ",two_tailed.res[[var]]$p.value,"\n")
+}
+```
+### Proportion Test (left-tailed)
+
+For the variable (Card Type, IsActiveMember, HasCrCard)
+
+Hypothesis tests for Card Type:  
+$H_{0}$: $p_{exited\_Diamond}$ $\ge$ $p_{exited\_Platinum}$  
+$H_{A}$: $p_{exited\_Diamond}$ < $p_{exited\_Platinum}$
+
+$H_{0}$: $p_{exited\_Platinum}$ $\ge$ $p_{exited\_Gold}$  
+$H_{A}$: $p_{exited\_Platinum}$ < $p_{exited\_Gold}$
+
+$H_{0}$: $p_{exited\_Gold}$ $\ge$ $p_{exited\_Silver}$  
+$H_{A}$: $p_{exited\_Gold}$ < $p_{exited\_Silver}$
+
+Hypothesis test for IsActiveMember:  
+$H_{0}$: $p_{exited\_ActiveMember}$ $\ge$ $p_{exited\_Not\_ActiveMember}$  
+$H_{A}$: $p_{exited\_ActiveMember}$ < $p_{exited\_ActiveMembe}$
+
+Hypothesis test for HasCrCard:  
+$H_{0}$: $p_{exited\_CreditCard}$ $\ge$ $p_{exited\_No\_CreditCard}$  
+$H_{A}$: $p_{exited\_CreditCard}$ < $p_{exited\_No\_CreditCard}$
+
+```{r}
+customer_churn_data$`Card Type` = factor(
+  customer_churn_data$`Card Type`, 
+  levels = c("DIAMOND","PLATINUM","GOLD","SILVER")
+)
+#Creating table of churned/non-churned customers for each card type
+cardType_table = table(customer_churn_data$`Card Type`, customer_churn_data$Exited)
+cardType_table
+```
+```{r}
+#creating tables for IsActiveMember and HasCrCard
+crCard_table = table(customer_churn_data$HasCrCard, customer_churn_data$Exited)
+# change order so credit card come before no credit card to calculate (credit card-no credit card)
+crCard_table = crCard_table[c("1","0"), ]
+member_table =table(customer_churn_data$IsActiveMember, customer_churn_data$Exited)
+# change order so members come before non members to calculate (members-non-members)
+member_table = member_table[c("1","0"), ]
+crCard_table
+member_table
+```
+
+
+
+Calculating P-values using prop.test "Plus1/Plus2" method
+```{r}
+
+X.churned = c(cardType_table[,2],member_table[,2],crCard_table[,2])
+labels = c(rownames(cardType_table),"Member","Non Member","Credit Card","No Credit Card")
+
+prop_left.res = numeric(5)
+
+# Loop through the 3 pairs
+for (i in c(1:3,5,7)) {
+  prop_left.res[i] = 
+    prop.test(c(X.churned[i]+1,X.churned[i+1]+1), c(n.churned+2,n.churned+2), alternative = "less")$p.value
+  cat("The P-value for",labels[i],"-",labels[i+1],"is: ",prop_left.res[[i]],"\n")
+}
+
+```
+
+### Proportion Test (right-tailed)
+
+For the variable (Complain)
+
+Hypothesis test for Complain:  
+$H_{0}$: $p_{exited\_Complain}$ $\le$ $p_{exited\_No\_Complain}$  
+$H_{A}$: $p_{exited\_Complain}$ > $p_{exited\_No\_Complain}$
+
+```{r}
+#Creating table of churned/non-churned customers for each category
+complain_table = table( customer_churn_data$Complain,customer_churn_data$Exited)
+# change order so complaints come before no complaints to calculate (complaint - no complaints)
+complain_table = complain_table[c("1","0"), ]
+complain_table
+```
+
+
+Calculating P-values using prop.test "Plus1/Plus2" method
+```{r}
+X.churned = c(complain_table[,2]) #churned customers are in second column
+labels = c("Complaint","No Complaint")
+
+prop_left.res = numeric(1)
+for (i in 1:1){
+  prop_left.res[i] = 
+    prop.test(c(X.churned[i]+1,X.churned[i+1]+1), c(n.churned+2,n.churned+2), alternative = "greater")$p.value
+  cat("The P-value for",labels[i],"-",labels[i+1],"is: ",prop_left.res[[i]],"\n")
+}
+```
+### Proportion Test (two-tailed)
+
+For the variables (Gender, Geography)
+
+Hypothesis tests for Gender:  
+$H_{0}$: $p_{exited\_Female}$ = $p_{exited\_Male}$  
+$H_{A}$: $p_{exited\_Female}$ $\ne$ $p_{exited\_Male}$
+
+Hypothesis tests for Geography:  
+$H_{0}$: $p_{exited\_France}$ = $p_{exited\_Spain}$  
+$H_{A}$: $p_{exited\_France}$ $\ne$ $p_{exited\_Spain}$
+
+$H_{0}$: $p_{exited\_Germany}$ = $p_{exited\_Spain}$  
+$H_{A}$: $p_{exited\_Germany}$ $\ne$ $p_{exited\_Spain}$
+
+$H_{0}$: $p_{exited\_Spain}$ = $p_{exited\_France}$  
+$H_{A}$: $p_{exited\_Spain}$ $\ne$ $p_{exited\_France}$
+
+```{r}
+#Creating table of churned/non-churned customers for each country
+geography_table = table(customer_churn_data$Geography, customer_churn_data$Exited)
+geography_table
+```
+
+```{r}
+#Creating table of churned/non-churned customers for each gender
+gender_table = table( customer_churn_data$Gender,customer_churn_data$Exited)
+gender_table
+```
+
+
+Calculating P-values using prop.test "Plus1/Plus2" method
+```{r}
+X.churned = c(geography_table[,2],gender_table[,2]) #churned customers are in second column
+labels = c(rownames(geography_table),rownames(gender_table))
+
+pairs = list(
+  c(1, 2),  # France-Germany
+  c(2, 3),  # Germany-Spain
+  c(3, 1),  # Spain-France
+  c(4, 5)   # Female-Male
+)
+prop_left.res = numeric(length(pairs))
+
+for (i in seq(pairs)) {
+  pair = pairs[[i]]
+  
+  prop_left.res[i] <- prop.test(
+    c(X.churned[pair[1]] + 1, X.churned[pair[2]] + 1),
+    c(n.churned + 2, n.churned + 2),
+    alternative = "two.sided"
+  )$p.value
+  
+  cat(
+    "The P-value for", labels[pair[1]], "-", labels[pair[2]],
+    "is:", prop_left.res[i], "\n"
+  )
+}
+```
+
+### Permutation Testing  
+Testing for discrete numerical/ordinal variables  
+(Tenure, NumOfProducts, Satisfaction Score)
+
+Hypothesis test for Tenure:  
+$H_{0}$: $\mu_{exited\_Tenure}$ $\ge$ $\mu_{stayed\_Tenure}$  
+$H_{A}$: $\mu_{exited\_Tenure}$ < $\mu_{stayed\_Tenure}$
+
+Hypothesis test for NumOfProducts:  
+$H_{0}$: $\mu_{exited\_NumOfProducts}$ $\ge$ $\mu_{stayed\_NumOfProducts}$  
+$H_{A}$: $\mu_{exited\_NumOfProducts}$ < $\mu_{stayed\_NumOfProducts}$
+
+Hypothesis test for Satisfaction Score:  
+$H_{0}$: $\mu_{exited\_Satisfaction\_Score}$ $\ge$ $\mu_{stayed\_Satisfaction\_Score}$  
+$H_{A}$: $\mu_{exited\_Satisfaction\_Score}$ < $\mu_{stayed\_Satisfaction\_Score}$
+
+Calculating mean differences of sample(first permutation)
+```{r}
+diff_tenure = 
+  favstats(~Tenure,data=churned_customers)$mean - favstats(~Tenure,data=non_churned_customers)$mean
+diff_numProducts = 
+  favstats(~NumOfProducts,data=churned_customers)$mean - favstats(~NumOfProducts,data=non_churned_customers)$mean
+diff_satisfaction =
+    favstats(~`Satisfaction Score`,data=churned_customers)$mean - favstats(~`Satisfaction Score`,data=non_churned_customers)$mean
+diff_tenure
+diff_numProducts
+diff_satisfaction
+```
+Permutation test using 2000 permutations
+```{r}
+set.seed(2000) #set random seed
+vars = c("Tenure","NumOfProducts","Satisfaction Score")
+N_perms = 1999 
+# creating matrix to store 3 permutations (Tenure, NumOfProducts, Satisfaction Score)
+perm.outcome = matrix(numeric(N_perms * length(vars)),nrow=N_perms,ncol=length(vars))
+colnames(perm.outcome) = vars
+for(i in 1:N_perms){
+  for(var in vars){
+    index = sample((n.churned+n.nonChurned),n.churned,replace=FALSE)
+    
+    perm.outcome[i,var] =
+      mean(customer_churn_data[[var]][index]) - mean(customer_churn_data[[var]][-index])
+  }
+}
+perm.outcome.df=data.frame(perm.outcome)
+head(perm.outcome.df)
+
+```
+---
+Tenure Plot
+---
+**Density plot:**
+```{r}
+ggplot(perm.outcome.df, aes(x = Tenure)) + 
+  geom_histogram(aes(y = after_stat(density)), col = 'red', fill = 'blue') +
+  geom_vline( xintercept = diff_tenure, col = 'red') +
+  xlab('Difference in Tenure (Churned - Non-Churned)') +
+  ggtitle('Density Plot of Mean Tenure Diff')
+```
+**Probability Plot:**
+```{r}
+ggplot(customer_churn_data, aes(sample = Tenure)) + 
+  stat_qq(col = "blue") + 
+  stat_qq_line(col = "red") + 
+  ggtitle("Normal Probability Plot of Permutation Statistic: Mean Tenure Difference")
+```
+
+---
+Numnber of Products
+---
+**Density Plot:**
+```{r}
+ggplot(perm.outcome.df, aes(x = NumOfProducts)) + 
+  geom_histogram(aes(y = after_stat(density)), col = 'red', fill = 'blue') +
+  geom_vline( xintercept = diff_numProducts, col = 'red') +
+  xlab('Difference in Number of Products (Churned - Non-Churned)') +
+  ggtitle('Density Plot of Mean NumofProd Diff')
+```
+**Probability Plot:**
+```{r}
+ggplot(customer_churn_data, aes(sample = NumOfProducts)) + 
+  stat_qq(col = "blue") + 
+  stat_qq_line(col = "red") + 
+  ggtitle("Normal Probability Plot of Permutation Statistic: Mean NumofProd Difference")
+```
+
+---
+Satisfaction Score
+---
+**Density plot:**
+
+```{r}
+ggplot(perm.outcome.df, aes(x = Satisfaction.Score)) + 
+  geom_histogram(aes(y = after_stat(density)), col = 'red', fill = 'blue') +
+  geom_vline( xintercept = diff_satisfaction, col = 'red') +
+  xlab('Difference in Satisfaction Score (Churned - Non-Churned)') +
+  ggtitle('Density Plot of Mean Satisfaction Score Diff')
+```
+**Probability Plot:**
+```{r}
+ggplot(customer_churn_data, aes(sample = `Satisfaction Score`)) + 
+  stat_qq(col = "blue") + 
+  stat_qq_line(col = "red") + 
+  ggtitle("Normal Probability Plot of Permutation Statistic: Mean Satisfaction Score Difference")
+```
+
+
+
+
+
+Calculating empirical P-value for each variable 
+```{r}
+pval_tenure = (sum(perm.outcome.df$Tenure <= diff_tenure) +1)/(N_perms+1)
+pval_numProducts = (sum(perm.outcome.df$NumOfProducts <= diff_numProducts) +1)/(N_perms+1)
+pval_satisfaction = (sum(perm.outcome.df$`Satisfaction Score`<= diff_satisfaction) +1)/(N_perms+1)
+
+pval_tenure
+pval_numProducts
+pval_satisfaction
+```
+
+
+
+
+
+
