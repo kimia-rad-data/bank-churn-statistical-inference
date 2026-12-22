@@ -41,3 +41,5 @@ R / R Markdown, RKaggle.
 ## My Contribution
 
 This was a collaborative group project. My direct contribution included the bootstrap confidence intervals and plots analysis; I also contributed to the shared coding, statistical analysis, and interpretation across the project.
+
+> Note: `Data602_Project.Rmd` loads a shared course package list (49 packages); only the main packages above are required for the analysis itself. Install any missing package if execution stops on a `library()` call.
